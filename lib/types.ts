@@ -53,6 +53,7 @@ export interface Barber {
   user_id: string;
   display_name: string;
   bio?: string;
+  photo_url?: string;
   services_offered: string[];
   active: boolean;
 }
@@ -99,5 +100,26 @@ export interface PendingStaff {
   shop_id: string;
   role: UserRole;
   invited_by: string;
+  created_at: Timestamp;
+}
+
+export type NotificationType =
+  | "booking_confirmed"
+  | "booking_cancelled"
+  | "booking_reminder"
+  | "booking_rescheduled"
+  | "barber_new_booking"
+  | "barber_cancellation"
+  | "barber_reschedule";
+
+export interface AppNotification {
+  notification_id: string;
+  user_id: string;
+  shop_id: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  data?: { apt_id?: string; barber_id?: string };
+  read_at?: Timestamp;
   created_at: Timestamp;
 }

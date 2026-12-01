@@ -84,7 +84,8 @@ export default function ServicesScreen() {
       }
       setModalVisible(false);
     } catch (error: any) {
-      Alert.alert("Error", error.message);
+      console.error("Service save error:", error);
+      Alert.alert("Error", error.message || "Failed to save service.");
     } finally {
       setSaving(false);
     }
@@ -219,7 +220,7 @@ const styles = StyleSheet.create({
     elevation: 4, shadowColor: colors.black, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4,
   },
   fabText: { color: colors.white, fontSize: 28, fontWeight: fonts.weights.bold, marginTop: -2 },
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
+  modalOverlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: "flex-end" as const },
   modal: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: borderRadius.lg, borderTopRightRadius: borderRadius.lg,

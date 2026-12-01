@@ -11,7 +11,8 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { httpsCallable } from "firebase/functions";
-import { functions } from "../../lib/firebase";
+import { signOut } from "firebase/auth";
+import { auth, functions } from "../../lib/firebase";
 import { colors, fonts, spacing, borderRadius } from "../../lib/theme";
 
 export default function VerifyPhoneScreen() {
@@ -118,6 +119,16 @@ export default function VerifyPhoneScreen() {
             </TouchableOpacity>
           </>
         )}
+
+        <TouchableOpacity
+          style={styles.signOutButton}
+          onPress={async () => {
+            await signOut(auth);
+            router.replace("/(auth)/login");
+          }}
+        >
+          <Text style={styles.signOutText}>Sign out</Text>
+        </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
   );
@@ -182,6 +193,14 @@ const styles = StyleSheet.create({
   },
   resendText: {
     color: colors.primary,
+    fontSize: fonts.sizes.sm,
+  },
+  signOutButton: {
+    marginTop: spacing["2xl"],
+    alignItems: "center",
+  },
+  signOutText: {
+    color: colors.textMuted,
     fontSize: fonts.sizes.sm,
   },
 });

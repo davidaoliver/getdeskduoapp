@@ -9,6 +9,7 @@ import {
   Platform,
   Alert,
   ScrollView,
+  Image,
 } from "react-native";
 import { router } from "expo-router";
 import {
@@ -21,6 +22,11 @@ import { signInWithCustomToken } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import { useGoogleSignIn } from "../../lib/hooks/useGoogleSignIn";
 import { colors, fonts, spacing, borderRadius } from "../../lib/theme";
+
+// Preview-only branding: when Playwright sets globalThis.__deskduo_preview__.shop
+// before bundle load, the login screen replaces the generic "Welcome" with the
+// shop's logo + name. Production always sees undefined here.
+const __previewShop = (globalThis as { __deskduo_preview__?: { shop?: { name?: string } } }).__deskduo_preview__?.shop;
 
 type AuthMode = "email" | "phone";
 
@@ -125,8 +131,18 @@ export default function LoginScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <ScrollView contentContainerStyle={styles.inner} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Welcome</Text>
-        <Text style={styles.subtitle}>Sign in to book your appointment</Text>
+        {__previewShop?.name ? (
+          <View style={styles.previewBrand}>
+            <Image source={{ uri: "/logo.png" }} style={styles.previewLogo} />
+            <Text style={styles.previewShopName}>{__previewShop.name}</Text>
+            <Text style={styles.subtitle}>Sign in to book your appointment</Text>
+          </View>
+        ) : (
+          <>
+            <Text style={styles.title}>Welcome</Text>
+            <Text style={styles.subtitle}>Sign in to book your appointment</Text>
+          </>
+        )}
 
         {/* Google button */}
         <TouchableOpacity
@@ -295,6 +311,23 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textAlign: "center",
     marginBottom: spacing["2xl"],
+  },
+  previewBrand: {
+    alignItems: "center",
+    marginBottom: spacing.sm,
+  },
+  previewLogo: {
+    width: 96,
+    height: 96,
+    marginBottom: spacing.lg,
+    borderRadius: borderRadius.md,
+  },
+  previewShopName: {
+    fontSize: fonts.sizes["3xl"],
+    fontWeight: fonts.weights.extrabold,
+    color: colors.text,
+    textAlign: "center",
+    marginBottom: spacing.xs,
   },
   socialButton: {
     borderRadius: borderRadius.md,

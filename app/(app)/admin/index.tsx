@@ -1,4 +1,5 @@
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { useAuth } from "../../../lib/hooks/useAuth";
 import { colors, fonts, spacing, borderRadius } from "../../../lib/theme";
@@ -8,7 +9,8 @@ const ADMIN_ITEMS = [
   { title: "Services", sub: "Manage services & pricing", route: "/(app)/admin/services", icon: "✂️" },
   { title: "Staff", sub: "Invite & manage barbers", route: "/(app)/admin/staff", icon: "👥" },
   { title: "Schedule", sub: "Set barber availability", route: "/(app)/admin/schedule", icon: "🕐" },
-  { title: "Shop Settings", sub: "Name, address, hours", route: "/(app)/admin/shop-settings", icon: "🏪" },
+  { title: "Salon Hours", sub: "Open / close per day", route: "/(app)/admin/salon-hours", icon: "🕒" },
+  { title: "Shop Settings", sub: "Name, address, contact", route: "/(app)/admin/shop-settings", icon: "🏪" },
 ];
 
 export default function AdminHub() {
@@ -16,7 +18,7 @@ export default function AdminHub() {
   const isSuperAdmin = role === "super_admin";
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView edges={["top"]} style={styles.container}>
       <Text style={styles.heading}>Admin</Text>
       {ADMIN_ITEMS.map((item) => (
         <TouchableOpacity
@@ -32,7 +34,7 @@ export default function AdminHub() {
           <Text style={styles.arrow}>›</Text>
         </TouchableOpacity>
       ))}
-    </View>
+    </SafeAreaView>
   );
 }
 

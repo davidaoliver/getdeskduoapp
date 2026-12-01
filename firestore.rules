@@ -8,7 +8,8 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
-    // Users: can read/write own doc, admins can read members of their shop
+    // Users: can read/write own doc, admins can read members of their shop.
+    // Self-write covers the expo_push_token fields used by usePushNotifications.
     match /users/{userId} {
       allow read: if request.auth != null
         && (request.auth.uid == userId
@@ -94,6 +95,18 @@ service cloud.firestore {
     match /pendingStaff/{email} {
       allow read, write: if request.auth != null
         && userDoc().role == 'super_admin';
+    }
+
+    // Notifications: recipients can read + mark-read on their own. Writes
+    // (creates) come from Cloud Functions via Admin SDK and bypass these rules.
+    match /notifications/{notifId} {
+      allow read: if request.auth != null
+        && resource.data.user_id == request.auth.uid;
+      // Only allow updating the read_at field on the user's own notifications.
+      allow update: if request.auth != null
+        && resource.data.user_id == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read_at']);
+      allow create, delete: if false;
     }
   }
 }

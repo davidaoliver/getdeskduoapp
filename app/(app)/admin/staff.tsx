@@ -1,242 +1,163 @@
-import { useState, useEffect } from "react";
+import { Ionicons } from "@expo/vector-icons";
+import { useEffect, useState } from "react";
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  FlatList,
-  Modal,
+  ActivityIndicator,
   Alert,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
+import { router } from "expo-router";
 import {
   collection,
-  query,
-  where,
-  onSnapshot,
-  setDoc,
+  deleteDoc,
   doc,
-  serverTimestamp,
+  onSnapshot,
+  query,
   updateDoc,
+  where,
 } from "firebase/firestore";
 import { db } from "../../../lib/firebase";
 import { useAuth } from "../../../lib/hooks/useAuth";
 import { SHOP_ID } from "../../../lib/config";
-import { colors, fonts, spacing, borderRadius } from "../../../lib/theme";
-import type { Barber, PendingStaff } from "../../../lib/types";
+import { colors, fonts, spacing } from "../../../lib/theme";
+import type { Barber, Service } from "../../../lib/types";
+import { Button, EmptyState } from "../../../components/ui";
+import BarberListCard from "../../../components/admin/BarberListCard";
 
-export default function StaffScreen() {
-  const { user, role } = useAuth();
+export default function StaffListScreen() {
+  const { role } = useAuth();
+  const isSuperAdmin = role === "super_admin";
+
   const [barbers, setBarbers] = useState<Barber[]>([]);
-  const [pending, setPending] = useState<PendingStaff[]>([]);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [modalVisible, setModalVisible] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [services, setServices] = useState<Service[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const qBarbers = query(collection(db, "barbers"), where("shop_id", "==", SHOP_ID));
-    const unsubBarbers = onSnapshot(qBarbers, (snap) => {
-      setBarbers(snap.docs.map((d) => ({ ...d.data(), barber_id: d.id } as Barber)));
+    const qB = query(
+      collection(db, "barbers"),
+      where("shop_id", "==", SHOP_ID)
+    );
+    const unsubB = onSnapshot(qB, (snap) => {
+      setBarbers(
+        snap.docs.map((d) => ({ ...d.data(), barber_id: d.id } as Barber))
+      );
+      setLoading(false);
     });
-
-    const qPending = query(collection(db, "pendingStaff"), where("shop_id", "==", SHOP_ID));
-    const unsubPending = onSnapshot(qPending, (snap) => {
-      setPending(snap.docs.map((d) => ({ ...d.data(), email: d.id } as PendingStaff)));
+    const qS = query(
+      collection(db, "services"),
+      where("shop_id", "==", SHOP_ID)
+    );
+    const unsubS = onSnapshot(qS, (snap) => {
+      setServices(
+        snap.docs.map((d) => ({ ...d.data(), service_id: d.id } as Service))
+      );
     });
-
-    return () => { unsubBarbers(); unsubPending(); };
+    return () => {
+      unsubB();
+      unsubS();
+    };
   }, []);
 
-  const handleInvite = async () => {
-    const email = inviteEmail.trim().toLowerCase();
-    if (!email) {
-      Alert.alert("Error", "Please enter an email address.");
-      return;
-    }
-    setSaving(true);
-    try {
-      await setDoc(doc(db, "pendingStaff", email), {
-        email,
-        shop_id: SHOP_ID,
-        role: "admin",
-        invited_by: user?.uid,
-        created_at: serverTimestamp(),
-      });
-      setInviteEmail("");
-      setModalVisible(false);
-      Alert.alert("Invited", `${email} will be added as staff when they sign in.`);
-    } catch (error: any) {
-      Alert.alert("Error", error.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const toggleBarberActive = async (barber: Barber) => {
-    const newActive = !barber.active;
-    if (!newActive) {
-      Alert.alert(
-        "Deactivate Staff",
-        "This will deactivate the barber. Any future appointments should be handled manually.",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Deactivate",
-            style: "destructive",
-            onPress: () => updateDoc(doc(db, "barbers", barber.barber_id), { active: newActive }),
+  const confirmDelete = (barber: Barber) => {
+    Alert.alert(
+      "Remove barber",
+      `Deactivate ${barber.display_name}? They'll stop appearing in the booking flow but past appointments stay.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Deactivate",
+          style: "destructive",
+          onPress: async () => {
+            await updateDoc(doc(db, "barbers", barber.barber_id), {
+              active: false,
+            });
           },
-        ]
-      );
-    } else {
-      await updateDoc(doc(db, "barbers", barber.barber_id), { active: newActive });
-    }
+        },
+      ]
+    );
   };
 
-  const isSuperAdmin = role === "super_admin";
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator color={colors.primary} size="large" />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
-      <FlatList
-        data={[...barbers]}
-        keyExtractor={(item) => item.barber_id}
-        contentContainerStyle={styles.list}
-        ListHeaderComponent={
-          pending.length > 0 ? (
-            <View style={styles.pendingSection}>
-              <Text style={styles.sectionTitle}>Pending Invites</Text>
-              {pending.map((p) => (
-                <View key={p.email} style={styles.pendingCard}>
-                  <Text style={styles.pendingEmail}>{p.email}</Text>
-                  <Text style={styles.pendingBadge}>Invited</Text>
-                </View>
-              ))}
-            </View>
-          ) : null
-        }
-        ListEmptyComponent={
-          <Text style={styles.empty}>
-            No staff members yet.{isSuperAdmin ? " Tap + to invite." : ""}
-          </Text>
-        }
-        renderItem={({ item }) => (
-          <View style={styles.card}>
-            <View style={styles.cardRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.cardName, !item.active && styles.inactive]}>
-                  {item.display_name}
-                </Text>
-                {item.bio ? <Text style={styles.cardBio}>{item.bio}</Text> : null}
-                <Text style={styles.cardServices}>
-                  {item.services_offered.length} service{item.services_offered.length !== 1 ? "s" : ""}
-                </Text>
-              </View>
-              {isSuperAdmin && (
-                <TouchableOpacity
-                  style={[styles.statusBadge, item.active ? styles.activeBadge : styles.inactiveBadge]}
-                  onPress={() => toggleBarberActive(item)}
-                >
-                  <Text style={item.active ? styles.activeBadgeText : styles.inactiveBadgeText}>
-                    {item.active ? "Active" : "Inactive"}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <Text style={styles.title}>Barbers</Text>
+
+        {isSuperAdmin && (
+          <Button
+            label="Add New Barber"
+            size="lg"
+            leadingIcon={
+              <Ionicons name="add-circle-outline" size={20} color={colors.white} />
+            }
+            onPress={() => router.push("/(app)/admin/staff/new")}
+          />
         )}
-      />
 
-      {isSuperAdmin && (
-        <TouchableOpacity style={styles.fab} onPress={() => setModalVisible(true)}>
-          <Text style={styles.fabText}>+</Text>
-        </TouchableOpacity>
-      )}
-
-      <Modal visible={modalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modal}>
-            <Text style={styles.modalTitle}>Invite Staff</Text>
-            <Text style={styles.modalDesc}>
-              Enter their email. When they sign up or sign in, they'll automatically be added as staff for your shop.
-            </Text>
-
-            <Text style={styles.label}>Email Address</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="barber@example.com"
-              value={inviteEmail}
-              onChangeText={setInviteEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
+        <View style={styles.list}>
+          {barbers.length === 0 ? (
+            <EmptyState
+              icon={
+                <Ionicons name="people-outline" size={56} color={colors.textMuted} />
+              }
+              title="No barbers yet"
+              subtitle={
+                isSuperAdmin
+                  ? "Tap Add New Barber to set up your first one."
+                  : "Ask the shop owner to add you to the team."
+              }
             />
-
-            <TouchableOpacity
-              style={[styles.saveButton, saving && styles.buttonDisabled]}
-              onPress={handleInvite}
-              disabled={saving}
-            >
-              <Text style={styles.saveText}>{saving ? "Sending..." : "Send Invite"}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.cancelBtn} onPress={() => setModalVisible(false)}>
-              <Text style={styles.cancelText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
+          ) : (
+            barbers.map((b) => (
+              <BarberListCard
+                key={b.barber_id}
+                barber={b}
+                services={services}
+                onEdit={() =>
+                  router.push(`/(app)/admin/staff/edit/${b.barber_id}`)
+                }
+                onDelete={() => confirmDelete(b)}
+              />
+            ))
+          )}
         </View>
-      </Modal>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  list: { padding: spacing.lg },
-  empty: { color: colors.textMuted, fontSize: fonts.sizes.base, textAlign: "center", marginTop: spacing["2xl"] },
-  pendingSection: { marginBottom: spacing.lg },
-  sectionTitle: { fontSize: fonts.sizes.sm, fontWeight: fonts.weights.semibold, color: colors.textSecondary, marginBottom: spacing.sm, textTransform: "uppercase", letterSpacing: 1 },
-  pendingCard: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    backgroundColor: colors.surface, borderRadius: borderRadius.sm, padding: spacing.md,
-    marginBottom: spacing.xs, borderWidth: 1, borderColor: colors.border, borderStyle: "dashed",
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
   },
-  pendingEmail: { fontSize: fonts.sizes.sm, color: colors.textSecondary },
-  pendingBadge: { fontSize: fonts.sizes.xs, color: colors.warning, fontWeight: fonts.weights.medium },
-  card: {
-    backgroundColor: colors.surface, borderRadius: borderRadius.md,
-    padding: spacing.lg, marginBottom: spacing.md,
-    borderWidth: 1, borderColor: colors.border,
+  center: {
+    flex: 1,
+    backgroundColor: colors.background,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  cardRow: { flexDirection: "row", alignItems: "center" },
-  cardName: { fontSize: fonts.sizes.lg, fontWeight: fonts.weights.semibold, color: colors.text },
-  inactive: { color: colors.textMuted },
-  cardBio: { fontSize: fonts.sizes.sm, color: colors.textSecondary, marginTop: spacing.xs },
-  cardServices: { fontSize: fonts.sizes.sm, color: colors.textMuted, marginTop: spacing.xs },
-  statusBadge: { paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: borderRadius.full },
-  activeBadge: { backgroundColor: "#dcfce7" },
-  inactiveBadge: { backgroundColor: "#fee2e2" },
-  activeBadgeText: { fontSize: fonts.sizes.xs, color: colors.success, fontWeight: fonts.weights.medium },
-  inactiveBadgeText: { fontSize: fonts.sizes.xs, color: colors.error, fontWeight: fonts.weights.medium },
-  fab: {
-    position: "absolute", bottom: 24, right: 24,
-    width: 56, height: 56, borderRadius: 28,
-    backgroundColor: colors.primary,
-    alignItems: "center", justifyContent: "center",
-    elevation: 4, shadowColor: colors.black, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4,
+  scroll: {
+    padding: spacing.lg,
+    paddingBottom: spacing["2xl"],
   },
-  fabText: { color: colors.white, fontSize: 28, fontWeight: fonts.weights.bold, marginTop: -2 },
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
-  modal: {
-    backgroundColor: colors.surface, borderTopLeftRadius: borderRadius.lg, borderTopRightRadius: borderRadius.lg,
-    padding: spacing.xl,
+  title: {
+    fontSize: fonts.sizes["2xl"],
+    fontWeight: fonts.weights.extrabold,
+    color: colors.text,
+    marginBottom: spacing.lg,
   },
-  modalTitle: { fontSize: fonts.sizes.xl, fontWeight: fonts.weights.bold, color: colors.text, marginBottom: spacing.sm },
-  modalDesc: { fontSize: fonts.sizes.sm, color: colors.textSecondary, marginBottom: spacing.lg },
-  label: { fontSize: fonts.sizes.sm, fontWeight: fonts.weights.medium, color: colors.textSecondary, marginBottom: spacing.xs },
-  input: {
-    backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border,
-    borderRadius: borderRadius.sm, paddingHorizontal: spacing.md, paddingVertical: 12, fontSize: fonts.sizes.base,
+  list: {
+    marginTop: spacing.lg,
+    gap: spacing.md,
   },
-  saveButton: { backgroundColor: colors.primary, borderRadius: borderRadius.md, paddingVertical: 14, alignItems: "center", marginTop: spacing.xl },
-  buttonDisabled: { opacity: 0.6 },
-  saveText: { color: colors.white, fontSize: fonts.sizes.base, fontWeight: fonts.weights.semibold },
-  cancelBtn: { paddingVertical: 14, alignItems: "center" },
-  cancelText: { color: colors.textSecondary, fontSize: fonts.sizes.base },
 });

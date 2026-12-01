@@ -1,223 +1,292 @@
-import { useState, useEffect } from "react";
+import { Ionicons } from "@expo/vector-icons";
+import { useEffect, useMemo, useState } from "react";
 import {
-  View,
-  Text,
-  StyleSheet,
-  FlatList,
-  TouchableOpacity,
   ActivityIndicator,
+  Alert,
+  FlatList,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import {
   collection,
+  onSnapshot,
   query,
   where,
-  orderBy,
-  onSnapshot,
-  doc,
-  getDoc,
-  Timestamp,
 } from "firebase/firestore";
-import { db } from "../../lib/firebase";
+import { httpsCallable } from "firebase/functions";
+import { db, functions } from "../../lib/firebase";
 import { useAuth } from "../../lib/hooks/useAuth";
 import { SHOP_ID } from "../../lib/config";
-import { colors, fonts, spacing, borderRadius } from "../../lib/theme";
-import type { Appointment, Shop, DayHours } from "../../lib/types";
+import { colors, fonts, spacing } from "../../lib/theme";
+import type { Appointment, Barber } from "../../lib/types";
+import { Tabs, EmptyState, Button } from "../../components/ui";
+import BarberCircleRow from "../../components/booking/BarberCircleRow";
+import UpcomingBookingCard from "../../components/booking/UpcomingBookingCard";
+import HistoryBookingCard from "../../components/booking/HistoryBookingCard";
+import BookingActionsSheet from "../../components/booking/BookingActionsSheet";
 
-const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+type TabKey = "active" | "history";
 
 export default function HomeScreen() {
   const { user } = useAuth();
-  const [shop, setShop] = useState<Shop | null>(null);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [barbers, setBarbers] = useState<Record<string, Barber>>({});
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<TabKey>("active");
+  const [filterBarberId, setFilterBarberId] = useState<string | null>(null);
+  const [actionApt, setActionApt] = useState<Appointment | null>(null);
 
-  useEffect(() => {
-    getDoc(doc(db, "shops", SHOP_ID)).then((snap) => {
-      if (snap.exists()) setShop(snap.data() as Shop);
+  const handleReschedule = (apt: Appointment) => {
+    setActionApt(null);
+    router.push({
+      pathname: "/(app)/book",
+      params: {
+        reschedule_apt_id: apt.apt_id,
+        prefill_service_ids: apt.service_ids.join(","),
+        prefill_barber_id: apt.barber_id,
+      },
     });
-  }, []);
+  };
 
+  const handleCancel = (apt: Appointment) => {
+    setActionApt(null);
+    Alert.alert(
+      "Cancel booking",
+      "Are you sure? The slot will be released.",
+      [
+        { text: "Keep booking", style: "cancel" },
+        {
+          text: "Cancel booking",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const cancelAppointment = httpsCallable(
+                functions,
+                "cancelAppointment"
+              );
+              await cancelAppointment({ apt_id: apt.apt_id });
+            } catch (err) {
+              Alert.alert("Error", (err as Error).message);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  // Live appointments
   useEffect(() => {
     if (!user) return;
     const q = query(
       collection(db, "appointments"),
       where("client_id", "==", user.uid),
-      where("shop_id", "==", SHOP_ID),
-      orderBy("start_time", "desc")
+      where("shop_id", "==", SHOP_ID)
     );
-    return onSnapshot(q, (snap) => {
-      setAppointments(snap.docs.map((d) => ({ ...d.data(), apt_id: d.id } as Appointment)));
+    const unsub = onSnapshot(q, (snap) => {
+      const list = snap.docs.map(
+        (d) => ({ ...d.data(), apt_id: d.id } as Appointment)
+      );
+      // newest first
+      list.sort(
+        (a, b) =>
+          b.start_time.toDate().getTime() - a.start_time.toDate().getTime()
+      );
+      setAppointments(list);
+      setLoading(false);
     });
+    return unsub;
   }, [user?.uid]);
 
+  // Barbers (one-shot, fresh each mount)
+  useEffect(() => {
+    const q = query(
+      collection(db, "barbers"),
+      where("shop_id", "==", SHOP_ID)
+    );
+    const unsub = onSnapshot(q, (snap) => {
+      const map: Record<string, Barber> = {};
+      snap.docs.forEach((d) => {
+        map[d.id] = { ...d.data(), barber_id: d.id } as Barber;
+      });
+      setBarbers(map);
+    });
+    return unsub;
+  }, []);
+
   const now = new Date();
-  const upcoming = appointments.filter(
-    (a) => a.status === "booked" && a.start_time.toDate() > now
-  );
-  const past = appointments.filter(
-    (a) => a.status !== "booked" || a.start_time.toDate() <= now
+
+  const active = useMemo(
+    () =>
+      appointments
+        .filter(
+          (a) =>
+            a.status === "booked" && a.start_time.toDate().getTime() >= now.getTime()
+        )
+        .sort(
+          (a, b) =>
+            a.start_time.toDate().getTime() - b.start_time.toDate().getTime()
+        ),
+    [appointments]
   );
 
-  const formatDate = (ts: Timestamp) =>
-    ts.toDate().toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
-  const formatTime = (ts: Timestamp) =>
-    ts.toDate().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const history = useMemo(
+    () =>
+      appointments.filter(
+        (a) =>
+          a.status !== "booked" || a.start_time.toDate().getTime() < now.getTime()
+      ),
+    [appointments]
+  );
 
-  const statusColor = (status: string) => {
-    switch (status) {
-      case "booked": return colors.primary;
-      case "completed": return colors.success;
-      case "cancelled": return colors.textMuted;
-      case "no_show": return colors.error;
-      default: return colors.textMuted;
+  const activeBarbers = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Barber[] = [];
+    for (const a of active) {
+      if (seen.has(a.barber_id)) continue;
+      const b = barbers[a.barber_id];
+      if (b) {
+        list.push(b);
+        seen.add(a.barber_id);
+      }
     }
-  };
+    return list;
+  }, [active, barbers]);
 
-  const todayHours = shop?.operating_hours?.[now.getDay()] as DayHours | undefined;
+  const filteredActive = useMemo(
+    () =>
+      filterBarberId
+        ? active.filter((a) => a.barber_id === filterBarberId)
+        : active,
+    [active, filterBarberId]
+  );
+
+  if (loading) {
+    return (
+      <SafeAreaView edges={["top"]} style={styles.loadingContainer}>
+        <ActivityIndicator color={colors.primary} size="large" />
+      </SafeAreaView>
+    );
+  }
 
   return (
-    <FlatList
-      style={styles.container}
-      contentContainerStyle={styles.scroll}
-      data={[]}
-      renderItem={null}
-      ListHeaderComponent={
-        <>
-          {/* Shop Info Card */}
-          {shop && (
-            <View style={styles.shopCard}>
-              <Text style={styles.shopName}>{shop.name}</Text>
-              <Text style={styles.shopDetail}>{shop.address}</Text>
-              <Text style={styles.shopDetail}>{shop.phone}</Text>
-              <View style={styles.hoursRow}>
-                <Text style={styles.hoursLabel}>
-                  {todayHours?.closed
-                    ? "Closed today"
-                    : `Open today: ${todayHours?.open || "?"} - ${todayHours?.close || "?"}`}
-                </Text>
-              </View>
-            </View>
-          )}
+    <SafeAreaView edges={["top"]} style={styles.container}>
+      <Text style={styles.title}>Upcoming Bookings</Text>
 
-          {/* Next Appointment */}
-          {upcoming.length > 0 && (
-            <>
-              <Text style={styles.sectionTitle}>Next Appointment</Text>
-              <View style={styles.nextCard}>
-                <Text style={styles.nextDate}>{formatDate(upcoming[0].start_time)}</Text>
-                <Text style={styles.nextTime}>{formatTime(upcoming[0].start_time)}</Text>
-                <Text style={styles.nextServices}>
-                  {upcoming[0].service_ids.length} service{upcoming[0].service_ids.length !== 1 ? "s" : ""}
-                </Text>
-              </View>
-            </>
-          )}
+      <View style={styles.tabsWrap}>
+        <Tabs
+          tabs={[
+            { key: "active", label: "Active booking" },
+            { key: "history", label: "History" },
+          ]}
+          active={activeTab}
+          onChange={(key) => setActiveTab(key as TabKey)}
+        />
+      </View>
 
-          {upcoming.length === 0 && (
-            <TouchableOpacity style={styles.bookCta} onPress={() => router.push("/(app)/book")}>
-              <Text style={styles.bookCtaTitle}>No upcoming appointments</Text>
-              <Text style={styles.bookCtaSub}>Tap to book your next visit</Text>
-            </TouchableOpacity>
+      {activeTab === "active" ? (
+        active.length === 0 ? (
+          <EmptyState
+            icon={
+              <Ionicons name="calendar-outline" size={56} color={colors.primary} />
+            }
+            title="No upcoming appointments"
+            subtitle="Book your next visit and it'll show up here."
+            cta={
+              <Button
+                label="Book an appointment"
+                onPress={() => router.push("/(app)/book")}
+              />
+            }
+          />
+        ) : (
+          <>
+            <BarberCircleRow
+              barbers={activeBarbers}
+              selectedId={filterBarberId}
+              onSelect={setFilterBarberId}
+            />
+            <FlatList
+              style={styles.list}
+              contentContainerStyle={styles.listContent}
+              data={filteredActive}
+              keyExtractor={(a) => a.apt_id}
+              ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
+              renderItem={({ item, index }) => (
+                <UpcomingBookingCard
+                  appointment={item}
+                  barber={barbers[item.barber_id]}
+                  highlighted={index === 0}
+                  onPress={() => setActionApt(item)}
+                />
+              )}
+            />
+          </>
+        )
+      ) : history.length === 0 ? (
+        <EmptyState
+          icon={
+            <Ionicons name="time-outline" size={56} color={colors.textMuted} />
+          }
+          title="No past bookings yet"
+          subtitle="Your previous appointments will show up here."
+        />
+      ) : (
+        <FlatList
+          style={styles.list}
+          contentContainerStyle={styles.listContent}
+          data={history}
+          keyExtractor={(a) => a.apt_id}
+          ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
+          renderItem={({ item }) => (
+            <HistoryBookingCard
+              appointment={item}
+              barber={barbers[item.barber_id]}
+            />
           )}
+        />
+      )}
 
-          {/* Upcoming (if more than 1) */}
-          {upcoming.length > 1 && (
-            <>
-              <Text style={styles.sectionTitle}>Upcoming</Text>
-              {upcoming.slice(1).map((apt) => (
-                <View key={apt.apt_id} style={styles.aptCard}>
-                  <View>
-                    <Text style={styles.aptDate}>{formatDate(apt.start_time)}</Text>
-                    <Text style={styles.aptTime}>{formatTime(apt.start_time)}</Text>
-                  </View>
-                  <View style={[styles.statusBadge, { backgroundColor: statusColor(apt.status) + "20" }]}>
-                    <Text style={[styles.statusText, { color: statusColor(apt.status) }]}>
-                      {apt.status}
-                    </Text>
-                  </View>
-                </View>
-              ))}
-            </>
-          )}
-
-          {/* History */}
-          {past.length > 0 && (
-            <Text style={styles.sectionTitle}>History</Text>
-          )}
-        </>
-      }
-      ListFooterComponent={
-        <View>
-          {past.map((apt) => (
-            <View key={apt.apt_id} style={styles.aptCard}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.aptDate}>{formatDate(apt.start_time)}</Text>
-                <Text style={styles.aptTime}>{formatTime(apt.start_time)}</Text>
-              </View>
-              <View style={{ alignItems: "flex-end" }}>
-                <View style={[styles.statusBadge, { backgroundColor: statusColor(apt.status) + "20" }]}>
-                  <Text style={[styles.statusText, { color: statusColor(apt.status) }]}>
-                    {apt.status.replace("_", " ")}
-                  </Text>
-                </View>
-                {apt.status === "completed" && (
-                  <TouchableOpacity
-                    style={styles.rebookBtn}
-                    onPress={() => router.push("/(app)/book")}
-                  >
-                    <Text style={styles.rebookText}>Book Again</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
-          ))}
-        </View>
-      }
-    />
+      <BookingActionsSheet
+        visible={actionApt !== null}
+        onClose={() => setActionApt(null)}
+        onReschedule={() => actionApt && handleReschedule(actionApt)}
+        onCancel={() => actionApt && handleCancel(actionApt)}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  scroll: { padding: spacing.lg, paddingBottom: spacing["3xl"] },
-  shopCard: {
-    backgroundColor: colors.surface, borderRadius: borderRadius.md,
-    padding: spacing.lg, marginBottom: spacing.lg,
-    borderWidth: 1, borderColor: colors.border,
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
   },
-  shopName: { fontSize: fonts.sizes.xl, fontWeight: fonts.weights.bold, color: colors.text, marginBottom: spacing.xs },
-  shopDetail: { fontSize: fonts.sizes.sm, color: colors.textSecondary, marginTop: 2 },
-  hoursRow: { marginTop: spacing.sm },
-  hoursLabel: { fontSize: fonts.sizes.sm, fontWeight: fonts.weights.medium, color: colors.primary },
-  sectionTitle: {
-    fontSize: fonts.sizes.sm, fontWeight: fonts.weights.semibold, color: colors.textSecondary,
-    textTransform: "uppercase", letterSpacing: 1, marginBottom: spacing.sm, marginTop: spacing.lg,
+  loadingContainer: {
+    flex: 1,
+    backgroundColor: colors.background,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  nextCard: {
-    backgroundColor: colors.primary, borderRadius: borderRadius.md,
-    padding: spacing.xl,
+  title: {
+    fontSize: fonts.sizes["2xl"],
+    fontWeight: fonts.weights.extrabold,
+    color: colors.text,
+    textAlign: "center",
+    marginTop: spacing.md,
+    marginBottom: spacing.lg,
   },
-  nextDate: { fontSize: fonts.sizes.lg, fontWeight: fonts.weights.bold, color: colors.white },
-  nextTime: { fontSize: fonts.sizes["2xl"], fontWeight: fonts.weights.extrabold, color: colors.white, marginTop: spacing.xs },
-  nextServices: { fontSize: fonts.sizes.sm, color: "rgba(255,255,255,0.8)", marginTop: spacing.sm },
-  bookCta: {
-    backgroundColor: colors.surface, borderRadius: borderRadius.md,
-    padding: spacing.xl, alignItems: "center",
-    borderWidth: 2, borderColor: colors.primary, borderStyle: "dashed",
-    marginTop: spacing.lg,
+  tabsWrap: {
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
   },
-  bookCtaTitle: { fontSize: fonts.sizes.base, fontWeight: fonts.weights.semibold, color: colors.text },
-  bookCtaSub: { fontSize: fonts.sizes.sm, color: colors.primary, marginTop: spacing.xs },
-  aptCard: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    backgroundColor: colors.surface, borderRadius: borderRadius.md,
-    padding: spacing.lg, marginBottom: spacing.sm,
-    borderWidth: 1, borderColor: colors.border,
+  list: {
+    flex: 1,
   },
-  aptDate: { fontSize: fonts.sizes.base, fontWeight: fonts.weights.semibold, color: colors.text },
-  aptTime: { fontSize: fonts.sizes.sm, color: colors.textSecondary, marginTop: 2 },
-  statusBadge: { paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: borderRadius.full },
-  statusText: { fontSize: fonts.sizes.xs, fontWeight: fonts.weights.medium, textTransform: "capitalize" },
-  rebookBtn: { marginTop: spacing.sm },
-  rebookText: { fontSize: fonts.sizes.xs, color: colors.primary, fontWeight: fonts.weights.semibold },
+  listContent: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing["2xl"],
+  },
 });

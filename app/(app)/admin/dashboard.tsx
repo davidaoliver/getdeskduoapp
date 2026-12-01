@@ -80,7 +80,7 @@ export default function DashboardScreen() {
               <Text style={styles.aptTimeText}>{formatTime(item.start_time)}</Text>
             </View>
             <View style={styles.aptInfo}>
-              <Text style={styles.aptSource}>{item.source.toUpperCase()}</Text>
+              <Text style={styles.aptClient}>{item.client_name ?? item.source.toUpperCase()}</Text>
               <Text style={styles.aptServices}>
                 {item.service_ids.length} service{item.service_ids.length !== 1 ? "s" : ""}
               </Text>
@@ -115,7 +115,7 @@ const styles = StyleSheet.create({
   aptTime: { marginRight: spacing.lg },
   aptTimeText: { fontSize: fonts.sizes.base, fontWeight: fonts.weights.semibold, color: colors.text },
   aptInfo: { flex: 1 },
-  aptSource: { fontSize: fonts.sizes.xs, color: colors.textMuted, fontWeight: fonts.weights.medium, letterSpacing: 0.5 },
+  aptClient: { fontSize: fonts.sizes.base, color: colors.text, fontWeight: fonts.weights.semibold },
   aptServices: { fontSize: fonts.sizes.sm, color: colors.textSecondary, marginTop: 2 },
   statusDot: { width: 10, height: 10, borderRadius: 5 },
 });
